@@ -6,7 +6,7 @@
 use std::ops::RangeInclusive;
 
 #[cfg(feature = "server")]
-use chrono::{DateTime, Local};
+use chrono::NaiveDateTime;
 use serde::{Deserialize, Serialize};
 
 use crate::clock;
@@ -277,13 +277,13 @@ impl Gauge {
     /// which is why the constructors live behind the server feature and
     /// [`Gauge::record`] does too.
     #[cfg(feature = "server")]
-    pub fn inside(at: DateTime<Local>) -> Self {
+    pub fn inside(at: NaiveDateTime) -> Self {
         Self::new(season::inside(at), season::inside_range(at))
     }
 
     /// A thermometer outdoors, reading what the season suggests it should.
     #[cfg(feature = "server")]
-    pub fn outside(at: DateTime<Local>) -> Self {
+    pub fn outside(at: NaiveDateTime) -> Self {
         Self::new(season::outside(at), season::outside_range(at))
     }
 

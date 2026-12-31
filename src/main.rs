@@ -27,12 +27,22 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 fn main() {
     #[cfg(feature = "server")]
     {
-        let options = config::Options::parse().unwrap_or_else(|error| {
+        let (options, command) = config::Options::parse().unwrap_or_else(|error| {
             eprintln!("error: {error}");
             std::process::exit(2);
         });
 
-        server::launch(options.features, options.metrics);
+        match command {
+            None => server::launch(options.features, options.metrics),
+            Some(config::Command::Generate(args)) => {
+                if let Err(error) = server::generate(options, args)
+                    && error.kind() != std::io::ErrorKind::BrokenPipe
+                {
+                    eprintln!("error: {error}");
+                    std::process::exit(1);
+                }
+            }
+        }
     }
 
     #[cfg(not(feature = "server"))]

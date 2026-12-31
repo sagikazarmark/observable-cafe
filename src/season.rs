@@ -4,15 +4,14 @@
 //! degrees cooler before dawn than mid-afternoon. Working the readings out from
 //! a date keeps them plausible whenever the demo happens to be run.
 //!
-//! The moment always comes from [`crate::clock`] rather than the wall clock, so
-//! that the readings agree with the times written in the notebook.
+//! Only the café's calendar and time of day matter, not its UTC offset.
 //!
 //! The numbers describe a temperate climate: mild summers, freezing winters.
 
 use std::f64::consts::TAU;
 use std::ops::RangeInclusive;
 
-use chrono::{DateTime, Datelike, Local, Timelike};
+use chrono::{Datelike, NaiveDateTime, Timelike};
 
 /// The average outside temperature across the whole year.
 const ANNUAL_MEAN: f64 = 11.0;
@@ -32,45 +31,45 @@ const ROOM: f64 = 22.0;
 const DRAUGHT: f64 = 0.25;
 
 /// The temperature outside the café at `at`.
-pub fn outside(at: DateTime<Local>) -> i32 {
+pub fn outside(at: NaiveDateTime) -> i32 {
     outside_at(at).round() as i32
 }
 
 /// The temperature in the café at `at`.
-pub fn inside(at: DateTime<Local>) -> i32 {
+pub fn inside(at: NaiveDateTime) -> i32 {
     inside_at(at).round() as i32
 }
 
 /// The temperatures outside plausible across the day `at` falls in.
 ///
 /// Wide enough that a thermometer drawn against it has somewhere to go.
-pub fn outside_range(at: DateTime<Local>) -> RangeInclusive<i32> {
+pub fn outside_range(at: NaiveDateTime) -> RangeInclusive<i32> {
     let middle = daily_mean(at).round() as i32;
 
     (middle - 10)..=(middle + 10)
 }
 
 /// The temperatures inside plausible across the day `at` falls in.
-pub fn inside_range(at: DateTime<Local>) -> RangeInclusive<i32> {
+pub fn inside_range(at: NaiveDateTime) -> RangeInclusive<i32> {
     let middle = indoors(daily_mean(at) + DAILY_SWING).round() as i32;
 
     (middle - 6)..=(middle + 6)
 }
 
 /// The outside temperature at a given moment, before rounding.
-fn outside_at(at: DateTime<Local>) -> f64 {
+fn outside_at(at: NaiveDateTime) -> f64 {
     let hour = f64::from(at.hour()) + f64::from(at.minute()) / 60.0;
     let time_of_day = DAILY_SWING * (TAU * (hour - WARMEST_HOUR) / 24.0).cos();
 
     daily_mean(at) + time_of_day
 }
 
-fn inside_at(at: DateTime<Local>) -> f64 {
+fn inside_at(at: NaiveDateTime) -> f64 {
     indoors(outside_at(at))
 }
 
 /// What the day averages out to outside, ignoring the hour.
-fn daily_mean(at: DateTime<Local>) -> f64 {
+fn daily_mean(at: NaiveDateTime) -> f64 {
     let day = f64::from(at.ordinal());
 
     ANNUAL_MEAN + SEASONAL_SWING * (TAU * (day - WARMEST_DAY) / 365.0).cos()
