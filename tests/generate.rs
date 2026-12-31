@@ -4,7 +4,11 @@ use std::process::Command;
 
 fn generate() -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_observable-cafe"));
-    command.env_clear().arg("generate");
+    command.env_clear().args([
+        "generate",
+        "--config",
+        concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/empty.toml"),
+    ]);
     command
 }
 
