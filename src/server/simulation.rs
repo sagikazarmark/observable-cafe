@@ -9,7 +9,7 @@ use std::ops::RangeInclusive;
 use std::sync::Once;
 use std::time::Duration;
 
-use chrono::{DateTime, Local};
+use chrono::NaiveDateTime;
 
 use super::rng::Rng;
 use crate::clock;
@@ -30,7 +30,7 @@ const MOVES_EVERY: RangeInclusive<u64> = 5..=10;
 pub struct Thermometer {
     reading: Gauge,
     /// The temperature the season and the hour call for.
-    base: fn(DateTime<Local>) -> i32,
+    base: fn(NaiveDateTime) -> i32,
     /// How far a reading may sit either side of that.
     swing: i32,
     /// Ticks left before this thermometer moves again. Each keeps its own, so
@@ -39,7 +39,7 @@ pub struct Thermometer {
 }
 
 impl Thermometer {
-    pub fn inside(at: DateTime<Local>) -> Self {
+    pub fn inside(at: NaiveDateTime) -> Self {
         Self {
             reading: Gauge::inside(at),
             base: season::inside,
@@ -48,7 +48,7 @@ impl Thermometer {
         }
     }
 
-    pub fn outside(at: DateTime<Local>) -> Self {
+    pub fn outside(at: NaiveDateTime) -> Self {
         Self {
             reading: Gauge::outside(at),
             base: season::outside,
@@ -69,7 +69,7 @@ impl Thermometer {
     ///
     /// The base moves as the café day goes on, so readings follow a morning up
     /// and an evening down rather than wandering about a fixed point.
-    fn tick(&mut self, rng: &mut Rng, at: DateTime<Local>) {
+    fn tick(&mut self, rng: &mut Rng, at: NaiveDateTime) {
         if self.holds_for > 0 {
             self.holds_for -= 1;
             return;
@@ -111,6 +111,18 @@ impl Thermometer {
     }
 }
 
+impl super::Cafe {
+    /// One minute on the café's clock, whether live or replayed offline.
+    pub(super) fn tick_thermometers(&mut self, rng: &mut Rng, at: NaiveDateTime) {
+        if let Some(inside) = &mut self.inside {
+            inside.tick(rng, at);
+        }
+        if let Some(outside) = &mut self.outside {
+            outside.tick(rng, at);
+        }
+    }
+}
+
 static STARTED: Once = Once::new();
 
 /// Starts the task that runs the café clock.
@@ -132,15 +144,7 @@ pub fn start() {
                     cafe.tick += 1;
 
                     let now = clock::at(cafe.tick);
-
-                    // The thermometers this café has: one not being read is
-                    // not stuck weather, it is no thermometer at all.
-                    if let Some(inside) = &mut cafe.inside {
-                        inside.tick(&mut rng, now);
-                    }
-                    if let Some(outside) = &mut cafe.outside {
-                        outside.tick(&mut rng, now);
-                    }
+                    cafe.tick_thermometers(&mut rng, now.naive_local());
 
                     if cafe.observation_due() {
                         cafe.observe();

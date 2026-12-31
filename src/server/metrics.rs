@@ -18,13 +18,11 @@ use crate::state::{Sales, Snapshot};
 const EXPOSITION_FORMAT: &str = "text/plain; version=0.0.4; charset=utf-8";
 
 pub async fn scrape() -> impl IntoResponse {
-    (
-        [(CONTENT_TYPE, EXPOSITION_FORMAT)],
-        exposition(&super::snapshot()),
-    )
+    let readings = super::cafe().measurements();
+    ([(CONTENT_TYPE, EXPOSITION_FORMAT)], exposition(&readings))
 }
 
-fn exposition(snapshot: &Snapshot) -> String {
+pub(super) fn exposition(snapshot: &Snapshot) -> String {
     let mut out = String::new();
 
     // Reported when the café keeps the count and left out when it does not,
@@ -165,7 +163,7 @@ mod tests {
 
     #[test]
     fn read_thermometers_are_published() {
-        let opening = clock::opening();
+        let opening = clock::opening().naive_local();
         let mut snapshot = measuring(None);
         snapshot.inside = Some(Gauge::inside(opening));
         snapshot.outside = Some(Gauge::outside(opening));

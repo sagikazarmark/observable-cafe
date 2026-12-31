@@ -7,7 +7,8 @@
 
 use std::path::{Path, PathBuf};
 
-use clap::Parser;
+use chrono::{DateTime, FixedOffset};
+use clap::{Parser, Subcommand};
 use figment::{
     Figment,
     providers::{Data, Env, Format, Serialized, Toml},
@@ -53,37 +54,85 @@ pub type Error = Box<figment::Error>;
     long_about = None,
 )]
 struct Cli {
+    #[command(subcommand)]
+    #[serde(skip)]
+    command: Option<Command>,
+
     /// Read settings from this file rather than `observable-cafe.toml`
     // Skipped rather than serialised: this says where a layer comes from
     // instead of being something that layer can set.
-    #[arg(long, value_name = "PATH", env = CONFIG_ENV)]
+    #[arg(long, global = true, value_name = "PATH", env = CONFIG_ENV)]
     #[serde(skip)]
     config: Option<PathBuf>,
 
     /// Show this set of features rather than all of them
-    #[arg(long, value_name = "PRESET")]
+    #[arg(long, global = true, value_name = "PRESET")]
     #[serde(skip_serializing_if = "Option::is_none")]
     preset: Option<Preset>,
 
     /// Show this feature as well, whatever the preset says
-    #[arg(long, value_name = "FEATURE", value_delimiter = ',')]
+    #[arg(long, global = true, value_name = "FEATURE", value_delimiter = ',')]
     #[serde(skip_serializing_if = "Vec::is_empty")]
     enable: Vec<Feature>,
 
     /// Do not show this feature, whatever the preset says
-    #[arg(long, value_name = "FEATURE", value_delimiter = ',')]
+    #[arg(long, global = true, value_name = "FEATURE", value_delimiter = ',')]
     #[serde(skip_serializing_if = "Vec::is_empty")]
     disable: Vec<Feature>,
 
     /// Measure this metric as well, whatever the preset says
-    #[arg(long, value_name = "METRIC", value_delimiter = ',')]
+    #[arg(long, global = true, value_name = "METRIC", value_delimiter = ',')]
     #[serde(skip_serializing_if = "Vec::is_empty")]
     collect: Vec<Metric>,
 
     /// Do not measure this metric, whatever the preset says
-    #[arg(long, value_name = "METRIC", value_delimiter = ',')]
+    #[arg(long, global = true, value_name = "METRIC", value_delimiter = ',')]
     #[serde(skip_serializing_if = "Vec::is_empty")]
     no_collect: Vec<Metric>,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum Command {
+    /// Simulate a café offline and write timestamped Prometheus samples to stdout
+    Generate(Generate),
+}
+
+#[derive(Debug, clap::Args)]
+pub struct Generate {
+    /// Time of the first scrape, with a UTC offset (e.g. 2026-12-30T08:00:00Z)
+    #[arg(long, value_name = "RFC3339", value_parser = DateTime::parse_from_rfc3339)]
+    pub start: DateTime<FixedOffset>,
+
+    /// Length of the history, excluding the end instant (e.g. 10h)
+    #[arg(long, value_parser = seconds)]
+    pub duration: u32,
+
+    /// Time between scrapes (e.g. 10s, 1m)
+    #[arg(long, default_value = "10s", value_parser = seconds)]
+    pub scrape_interval: u32,
+
+    /// Reuse a seed to replay the same sales and weather
+    #[arg(long, default_value_t = 42)]
+    pub seed: u64,
+}
+
+fn seconds(value: &str) -> Result<u32, &'static str> {
+    let error = "expected a positive whole number followed by s, m, h or d";
+    let mut chars = value.chars();
+    let scale = match chars.next_back() {
+        Some('s') => 1,
+        Some('m') => 60,
+        Some('h') => 3600,
+        Some('d') => 86400,
+        _ => return Err(error),
+    };
+    chars
+        .as_str()
+        .parse::<u32>()
+        .ok()
+        .and_then(|n| n.checked_mul(scale))
+        .filter(|&n| n > 0)
+        .ok_or(error)
 }
 
 /// The settings once every source has had its say, still worded the way they
@@ -126,8 +175,10 @@ impl Options {
     ///
     /// Anything the command line cannot make sense of is reported by `clap`,
     /// which ends the process rather than returning.
-    pub fn parse() -> Result<Self, Error> {
-        Self::resolve(Cli::parse())
+    pub fn parse() -> Result<(Self, Option<Command>), Error> {
+        let mut cli = Cli::parse();
+        let command = cli.command.take();
+        Ok((Self::resolve(cli)?, command))
     }
 
     fn resolve(cli: Cli) -> Result<Self, Error> {

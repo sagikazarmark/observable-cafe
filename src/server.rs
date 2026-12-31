@@ -4,6 +4,7 @@
 //! same counter and the same notebook, and so that `/metrics` has something
 //! to report.
 
+mod generate;
 mod metrics;
 mod rng;
 mod simulation;
@@ -12,7 +13,10 @@ mod version;
 use std::collections::VecDeque;
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
+use chrono::NaiveDateTime;
 use dioxus::server::axum::routing::get;
+
+pub use generate::generate;
 
 use crate::clock;
 use crate::feature::Features;
@@ -90,8 +94,10 @@ struct Cafe {
 
 impl Cafe {
     fn new(features: Features, metrics: Metrics) -> Self {
-        let opening = clock::opening();
+        Self::open_at(features, metrics, clock::opening().naive_local())
+    }
 
+    fn open_at(features: Features, metrics: Metrics, opening: NaiveDateTime) -> Self {
         Self {
             features,
             metrics,
@@ -115,15 +121,26 @@ impl Cafe {
         Snapshot {
             clock: clock::written(now),
             day: clock::dated(now),
+            observations: self.notebook.iter().cloned().collect(),
+            sales: self.sales.iter().cloned().collect(),
+            ..self.measurements()
+        }
+    }
+
+    /// A scrape needs neither the notebook nor the roll of individual sales.
+    fn measurements(&self) -> Snapshot {
+        Snapshot {
             sold: self.sold,
             inside: self.inside.as_ref().map(|inside| inside.reading().clone()),
             outside: self
                 .outside
                 .as_ref()
                 .map(|outside| outside.reading().clone()),
-            observations: self.notebook.iter().cloned().collect(),
-            sales: self.sales.iter().cloned().collect(),
             inventory: self.inventory,
+            clock: String::new(),
+            day: String::new(),
+            observations: Vec::new(),
+            sales: Vec::new(),
         }
     }
 
@@ -160,6 +177,33 @@ impl Cafe {
     /// its records according to who was watching would be a poor example of
     /// anything.
     fn ring_up(&mut self, drink: usize) -> Order {
+        let order = self.brew_and_count(drink);
+        if order != Order::Served {
+            return order;
+        }
+
+        self.rung_up += 1;
+
+        let now = clock::at(self.tick);
+        self.sales.push_back(Sale::rung_up(
+            self.rung_up,
+            clock::written(now),
+            clock::dated(now),
+            // Noted only where the café measures the dimension: a till that
+            // does not record which drink writes up "a coffee", and there is
+            // nothing behind it to remember.
+            self.metrics.drink.then_some(drink),
+        ));
+
+        if self.sales.len() > SALES_LIMIT {
+            self.sales.pop_front();
+        }
+
+        Order::Served
+    }
+
+    /// The same till and shelf serve live visitors and simulated customers.
+    fn brew_and_count(&mut self, drink: usize) -> Order {
         // A café cannot sell what is not on its menu. Nothing is counted and
         // nothing is written up, so the sales, the notebook and `/metrics`
         // cannot come to disagree about how many coffees there have been.
@@ -185,23 +229,6 @@ impl Cafe {
             return Order::OffMenu;
         }
 
-        self.rung_up += 1;
-
-        let now = clock::at(self.tick);
-        self.sales.push_back(Sale::rung_up(
-            self.rung_up,
-            clock::written(now),
-            clock::dated(now),
-            // Noted only where the café measures the dimension: a till that
-            // does not record which drink writes up "a coffee", and there is
-            // nothing behind it to remember.
-            self.metrics.drink.then_some(drink),
-        ));
-
-        if self.sales.len() > SALES_LIMIT {
-            self.sales.pop_front();
-        }
-
         Order::Served
     }
 
@@ -220,7 +247,7 @@ fn cafe() -> MutexGuard<'static, Cafe> {
     CAFE.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// Reports the café without disturbing it, for `/metrics`.
+/// Reports the café without disturbing it.
 ///
 /// A scrape is an observer, not a visitor: it does not start the clock.
 pub fn snapshot() -> Snapshot {

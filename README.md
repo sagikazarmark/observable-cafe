@@ -140,6 +140,40 @@ Naming a feature — or a metric — in both is refused rather than resolved one
 way or the other: nobody means both, so it is a mistake to report rather than
 a preference to honour.
 
+## Generating history
+
+`generate` runs the café offline and writes timestamped Prometheus samples to
+standard output. A ten-hour day takes no waiting and needs no running server:
+
+```shell
+observable-cafe generate --preset types --seed 42 \
+  --start 2026-12-30T08:00:00Z --duration 10h --scrape-interval 10s \
+  > cafe.prom
+```
+
+For example, the scrape at 10:30 UTC includes this reading:
+
+```text
+cafe_coffees_sold_total{drink="latte"} 59 1798626600000
+```
+
+`--start` takes an RFC 3339 timestamp with an offset. The first scrape is at
+that instant, the last strictly before `start + duration`. Output timestamps
+are Unix milliseconds. Use a positive whole number followed by `s`, `m`, `h`
+or `d` for either duration. The scrape interval defaults to `10s`, the seed
+to `42`. The usual presets, settings file and environment variables still
+decide which instruments the café has.
+
+The simulated café opens at 08:00 on a fixed summer day. Changing `--start`
+moves the samples without changing the weather or the orders. A minute in
+the history is a minute on the café clock. Customers order about once every
+45 seconds on average, independently of how often the café is scraped. With
+`inventory` enabled, a refused order triggers a delivery of the missing
+ingredient for the next customer.
+
+Use different seeds for different cafés. Add target labels such as `job`
+and `instance` when importing the samples, just as a scraper would.
+
 ## Endpoints
 
 `/metrics` is the scrape endpoint, in the format every scraper reads. There is
@@ -359,6 +393,7 @@ makes of it, which is where the rules above either hold or do not.
 | `src/api.rs`               | Server functions the browser calls                  |
 | `src/server.rs`            | The café: in-memory state and the axum router       |
 | `src/server/simulation.rs` | Readings that move on their own                     |
+| `src/server/generate.rs`   | Reproducible offline sales and temperature history  |
 | `src/server/metrics.rs`    | The `/metrics` scrape endpoint                      |
 | `src/server/version.rs`    | The `/version` endpoint                             |
 | `src/server/rng.rs`        | Seeded xorshift used to simulate readings           |
