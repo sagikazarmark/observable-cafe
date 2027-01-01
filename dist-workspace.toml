@@ -15,3 +15,7 @@ targets = ["aarch64-apple-darwin", "aarch64-unknown-linux-gnu", "x86_64-unknown-
 install-path = "CARGO_HOME"
 # Whether to install an updater program
 install-updater = false
+
+# cargo-dist 0.32 defaults to the retired macos-14 image for Apple silicon.
+[dist.github-custom-runners]
+aarch64-apple-darwin = "macos-latest"
